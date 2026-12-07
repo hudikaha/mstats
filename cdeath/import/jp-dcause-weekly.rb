@@ -4,6 +4,7 @@
 require 'csv'
 require 'date'
 require 'optparse'
+require 'tempfile'
 require_relative 'mstats2026'
 
 BASE_AGE_GROUPS = {
@@ -53,7 +54,9 @@ end
 # mstats2026 CSVをIDで検索できるレコードへ変換する。
 # Read an mstats2026 CSV into records addressable by canonical ID.
 def read_records(path)
-  CSV.read(path, headers: true).to_h do |csv_row|
+  # 元CSV全体と変換後Hashを二重に保持せず、一行ずつ数値化する。
+  # Convert one row at a time without retaining a second full CSV table.
+  CSV.foreach(path, headers: true).each_with_object({}) do |csv_row, records|
     row = csv_row.to_h.to_h do |key, value|
       converted = if key.start_with?('age_')
                     number(value)
@@ -71,7 +74,7 @@ def read_records(path)
     row[:loc] ||= row.delete(:loc_code)
     row[:area] ||= row.delete(:location)
     %i[rate algo type].each { |field| row[field] = row[field].to_s }
-    [row.fetch(:id), row]
+    records[row.fetch(:id)] = row
   end
 end
 
@@ -340,6 +343,40 @@ def build_weekly(deaths, populations)
   end
 end
 
+# 死因・性ごとに計算してdiskへ順次出力し、全週次recordの同時保持を避ける。
+# Compute and spool one cause/sex at a time instead of retaining every weekly record.
+def output_weekly_bounded(deaths, populations, io = $stdout)
+  count = 0
+  GC.start
+  Tempfile.create(['mstats-weekly-', '.csv']) do |spool|
+    deaths.values.group_by { |row| [row[:loc], row[:dcode], row[:sex]] }.each_value.with_index do |series, number|
+      rows = build_weekly(series.to_h { |row| [row[:id], row] }, populations)
+      Mstats2026.output_fields(rows, Mstats2026::WEEKLY_FIELDS, spool, header: false)
+      count += rows.length
+      rows = nil
+      if (number % 10).zero?
+        GC.start
+        # Linuxのcgroupでは書込みcacheも上限へ算入されるため、保存済みpageを解放する。
+        # Linux cgroups charge write cache too; release pages after flushing them to disk.
+        if RUBY_PLATFORM.include?('linux')
+          spool.flush
+          spool.fsync
+          spool.advise(:dontneed)
+        end
+      end
+    end
+    spool.flush
+    io.write(CSV.generate_line(Mstats2026::WEEKLY_FIELDS))
+    # IDが先頭列なのでC localeの外部sortは従来のID順と一致する。
+    # Leading canonical IDs make a C-locale external sort match the existing ID order.
+    IO.popen([{'LC_ALL' => 'C'}, *Mstats2026.sort_command(spool.path)], 'r') do |sorted|
+      IO.copy_stream(sorted, io)
+    end
+    raise 'weekly external sort failed' unless $?.success?
+  end
+  count
+end
+
 # 日本語: 確定月次を優先し、その最終月より後だけ概数・速報月次で補う。
 # English: Prefer confirmed monthly records and append provisional records only after their last month.
 def merge_preferred_monthly(current, preferred_path)
@@ -369,5 +406,5 @@ if $PROGRAM_NAME == __FILE__
   deaths = read_records(ARGV.first)
   populations = read_records(options[:population])
   deaths = merge_preferred_monthly(deaths, options[:preferred_monthly])
-  Mstats2026.output_weekly(build_weekly(deaths, populations))
+  output_weekly_bounded(deaths, populations)
 end

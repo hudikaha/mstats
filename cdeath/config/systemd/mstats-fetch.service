@@ -1,0 +1,29 @@
+[Unit]
+Description=Fetch and convert HMD and Japanese monthly statistics
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=magician
+Group=magician
+Environment=HOME=/home/magician
+Environment=LANG=C.UTF-8
+Environment=TZ=Asia/Tokyo
+Environment=TMPDIR=/home/magician/mstats/tmp
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=/home/magician/mstats/repo
+ExecStart=/usr/bin/ruby /home/magician/mstats/repo/cdeath/bin/auto-fetch.rb /home/magician/mstats
+ExecStopPost=/usr/bin/ruby /home/magician/mstats/repo/cdeath/bin/finish-fetch.rb /home/magician/mstats
+TimeoutStartSec=2h
+Nice=10
+CPUQuota=100%
+MemoryMax=1G
+MemorySwapMax=0
+OOMPolicy=stop
+UMask=0027
+StandardOutput=append:/home/magician/mstats/logs/auto-fetch.log
+StandardError=append:/home/magician/mstats/logs/auto-fetch.log
+
+[Install]
+WantedBy=multi-user.target

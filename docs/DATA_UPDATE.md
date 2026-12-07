@@ -126,13 +126,13 @@ Old indices and CGI/catalog backups under `/home/magician/backups/mstats-update-
 were retained. Local checks and the MY31 screenshot are in `cdeath/tmp/make/`; full comparison
 logs are in `/home/magician/mstats/logs/` on the server, outside Git.
 
-The next phase is scheduled server-side source fetching. Only import helpers, configuration and
-CSVs have been deployed so far. The complete fetching repository, Codex, HMD credentials and
-source-fetch cron have not been installed on the new server. Retrieval and conversion ran locally.
-Next, prepare Linux paths/date handling, Excel conversion, authentication and update detection.
+This initial update used local retrieval and conversion. The subsequent server-side fetching
+setup, its verified scope, resource limits and operating status are documented in
+[automated source fetching](AUTO_FETCH.md). Routine monthly fetching does not require Codex.
 
 During import, Docker Logstash was found listening for its management API on all interfaces.
 Temporary IPv4/IPv6 INPUT rejection rules were added only for TCP 9600, with comment
 `mstats-import-temporary`; previous rules were saved under `/var/backups/mstats-update-20261207/`.
 The helper now explicitly passes `--http.host 127.0.0.1` for future starts.
-The import finished, its management listener disappeared, and only those temporary rules were removed.\nThe corrected loopback-only invocation also completed successfully in a one-shot run of the 104 infant/perinatal records.
+The import finished, its management listener disappeared, and only those temporary rules were removed.
+The corrected loopback-only invocation also completed successfully in a one-shot run of the 104 infant/perinatal records.

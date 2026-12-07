@@ -37,7 +37,7 @@ end
 # Use Net::HTTP so the password never appears in command-line arguments.
 def hmd_request(uri, request, cookies)
   request['Cookie'] = cookies.map { |name, value| "#{name}=#{value}" }.join('; ') unless cookies.empty?
-  response = Net::HTTP.start(uri.host, uri.port, use_ssl: true) do |http|
+  response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 30, read_timeout: 180) do |http|
     http.request(request)
   end
   remember_cookies(response, cookies)

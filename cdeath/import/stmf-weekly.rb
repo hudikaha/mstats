@@ -3,6 +3,7 @@
 
 require 'csv'
 require 'date'
+require 'tempfile'
 require_relative 'mstats2026'
 
 abort 'Usage: stmf-weekly.rb STMF.csv' unless ARGV.length == 1
@@ -67,7 +68,6 @@ end
 
 text = File.read(ARGV.first).gsub(/\r\n?/, "\n").
        lines.reject { |line| line.start_with?('#') || line.strip.empty? }.join
-rows = {}
 source_rows = CSV.parse(text, headers: true, row_sep: :auto)
 
 # 国別定義による非ISOの第53週を検出する。
@@ -93,63 +93,90 @@ rescue ArgumentError
   Date.commercial(year, 52, 7) + (prior_extra_weeks + 1) * 7
 end
 
-source_rows.each do |source|
-  original_code = source['CountryCode']
-  canonical_code = CODE_REPLACEMENTS.fetch(original_code, original_code)
-  loc = canonical_code.downcase
-  year = source['Year'].to_i
-  week = source['Week'].to_i
-  date = week_date(canonical_code, year, week, extra_week_years)
-  iso_year = date.cwyear
-  iso_week = date.cweek
-  period = format('%04dw%02d', iso_year, iso_week)
-  sex = SEXES[source['Sex']]
-  next unless sex
-
-  ['', 'crude'].each_with_index do |rate, column_index|
-    id = Mstats2026.record_id(loc: loc, period: period,
-                              category: 'death', rate: rate, dcode: 'allcause',
-                              type: 'stmf', sex: sex)
-    row = {
-      id: id,
-      loc: loc,
-      area: LOCATIONS.fetch(canonical_code, canonical_code),
-      yearweek: period,
-      category: 'death',
-      rate: rate,
-      dcode: 'allcause',
-      dname: 'All causes',
-      algo: '',
-      type: 'stmf',
-      src_url: [Mstats2026::HMD_STMF_URL],
-      date: date.to_s,
-      year: iso_year,
-      week: iso_week,
-      sex: sex
-    }
-    AGE_COLUMNS.each do |age, columns|
-      value = stmf_number(source[columns[column_index]])
-      row[age] = rate == 'crude' && value ? (value * 100_000).round(2) : value&.round(2)
-    end
-    rows[id] = row
+# 国単位で出力をdiskへ退避し、全canonical recordの同時保持を避ける。
+# Spool one country at a time without retaining all canonical records.
+Tempfile.create(['mstats-stmf-', '.csv']) do |spool|
+  countries = source_rows.group_by do |row|
+    CODE_REPLACEMENTS.fetch(row['CountryCode'], row['CountryCode']).downcase
   end
+  source_rows = nil
+  text = nil
+  GC.start
+  countries.each_value do |sources|
+    rows = {}
+    sources.each do |source|
+      original_code = source['CountryCode']
+      canonical_code = CODE_REPLACEMENTS.fetch(original_code, original_code)
+      loc = canonical_code.downcase
+      year = source['Year'].to_i
+      week = source['Week'].to_i
+      date = week_date(canonical_code, year, week, extra_week_years)
+      iso_year = date.cwyear
+      iso_week = date.cweek
+      period = format('%04dw%02d', iso_year, iso_week)
+      sex = SEXES[source['Sex']]
+      next unless sex
 
-  crude_id = Mstats2026.record_id(loc: loc, period: period,
-                                   category: 'death', rate: 'crude', dcode: 'allcause',
-                                   type: 'stmf', sex: sex)
-  crude = rows.fetch(crude_id)
-  next unless STMF_ASR_WEIGHTS.keys.all? { |age| crude[age] }
+      ['', 'crude'].each_with_index do |rate, column_index|
+        id = Mstats2026.record_id(loc: loc, period: period,
+                                  category: 'death', rate: rate, dcode: 'allcause',
+                                  type: 'stmf', sex: sex)
+        row = {
+          id: id,
+          loc: loc,
+          area: LOCATIONS.fetch(canonical_code, canonical_code),
+          yearweek: period,
+          category: 'death',
+          rate: rate,
+          dcode: 'allcause',
+          dname: 'All causes',
+          algo: '',
+          type: 'stmf',
+          src_url: [Mstats2026::HMD_STMF_URL],
+          date: date.to_s,
+          year: iso_year,
+          week: iso_week,
+          sex: sex
+        }
+        AGE_COLUMNS.each do |age, columns|
+          value = stmf_number(source[columns[column_index]])
+          row[age] = rate == 'crude' && value ? (value * 100_000).round(2) : value&.round(2)
+        end
+        rows[id] = row
+      end
 
-  asr_id = Mstats2026.record_id(loc: loc, period: period,
-                                category: 'death', rate: 'asr', dcode: 'allcause',
-                                algo: 'whostd', type: 'stmf', sex: sex)
-  asr = crude.slice(:loc, :area, :yearweek, :category, :dcode, :dname, :dnamej,
-                    :src_url, :date, :year, :week, :sex).merge(
-                      id: asr_id, rate: 'asr', algo: 'whostd', type: 'stmf'
-                    )
-  asr[:age_all] = (STMF_ASR_WEIGHTS.sum { |age, weight| crude.fetch(age) * weight } /
-                    STMF_ASR_WEIGHTS.values.sum).round(2)
-  rows[asr_id] = asr
+      crude_id = Mstats2026.record_id(loc: loc, period: period,
+                                       category: 'death', rate: 'crude', dcode: 'allcause',
+                                       type: 'stmf', sex: sex)
+      crude = rows.fetch(crude_id)
+      next unless STMF_ASR_WEIGHTS.keys.all? { |age| crude[age] }
+
+      asr_id = Mstats2026.record_id(loc: loc, period: period,
+                                    category: 'death', rate: 'asr', dcode: 'allcause',
+                                    algo: 'whostd', type: 'stmf', sex: sex)
+      asr = crude.slice(:loc, :area, :yearweek, :category, :dcode, :dname, :dnamej,
+                        :src_url, :date, :year, :week, :sex).merge(
+                          id: asr_id, rate: 'asr', algo: 'whostd', type: 'stmf'
+                        )
+      asr[:age_all] = (STMF_ASR_WEIGHTS.sum { |age, weight| crude.fetch(age) * weight } /
+                        STMF_ASR_WEIGHTS.values.sum).round(2)
+      rows[asr_id] = asr
+    end
+    Mstats2026.output_fields(rows, Mstats2026::WEEKLY_FIELDS, spool, header: false)
+    rows = nil
+    GC.start
+    if RUBY_PLATFORM.include?('linux')
+      spool.flush
+      spool.fsync
+      spool.advise(:dontneed)
+    end
+  end
+  spool.flush
+  $stdout.write(CSV.generate_line(Mstats2026::WEEKLY_FIELDS))
+  # 元の全件ID順を、memory量を制限した外部sortで再現する。
+  # Restore the original full ID order with a memory-limited external sort.
+  IO.popen([{'LC_ALL' => 'C'}, *Mstats2026.sort_command(spool.path)], 'r') do |sorted|
+    IO.copy_stream(sorted, $stdout)
+  end
+  abort 'STMF external sort failed' unless $?.success?
 end
-
-Mstats2026.output_weekly(rows)

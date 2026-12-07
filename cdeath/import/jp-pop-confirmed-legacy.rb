@@ -103,7 +103,9 @@ ARGV.sort.each do |path|
 
     dates.each do |column, (year, month)|
       next unless year.between?(1999, 2008)
-      raw = row[column].to_s.delete(',')
+      # LibreOfficeのOS差で残る末尾空白・全角数字も、同じ数値へ正規化する。
+      # Normalize trailing spaces and fullwidth digits retained by some LibreOffice builds.
+      raw = compact(row[column]).delete(',')
       next unless raw.match?(/\A\d+(?:\.\d+)?\z/)
 
       value = (raw.to_f * column_factors.fetch(column, default_factor)).round

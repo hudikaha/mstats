@@ -116,9 +116,9 @@ catalogは`make -C cdeath morttr-catalog-csv YEARLY_INDEX=...`で再生成する
 旧indexと`/home/magician/backups/mstats-update-20261207/`のCGI・catalogは保持した。
 検査logとMY31 screenshotはローカル`cdeath/tmp/make/`、全件照合logはserverの`/home/magician/mstats/logs/`にある（Git対象外）。
 
-次の段階はserver側の定期自動取得環境。現時点で配備したのは投入helper・設定・CSVであり、
-取得用repository全体、Codex、HMD credential、定期取得cronはまだ新serverへ配備・登録していない。
-現行取得・変換はローカルで実行した。次回はLinux用path・日付処理、Excel変換環境、認証と更新検知を整備する。
+この初回更新の取得・変換はローカルで実行した。その後に進めたserver側の自動取得環境、
+検証範囲・resource制限・現在の運用状態は[自動取得の運用記録](AUTO_FETCH_ja.md)を参照する。
+通常の月次取得にCodexの起動は不要。
 
 投入中にDocker版Logstashの管理APIが既定で全interface待受となることを確認したため、
 9600/tcpだけに一時的なIPv4・IPv6 INPUT拒否rule（comment `mstats-import-temporary`）を追加した。

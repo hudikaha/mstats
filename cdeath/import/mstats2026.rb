@@ -98,6 +98,12 @@ module Mstats2026
     output_fields(rows, FIELDS, io)
   end
 
+  # 一時CSVのsortはbufferを制限し、Linuxではthreadも一つに固定する。
+  # Limit temporary CSV sort buffers and use one thread on Linux.
+  def self.sort_command(path)
+    ['sort', '-S', '64M', *(RUBY_PLATFORM.include?('linux') ? ['--parallel=1'] : []), path]
+  end
+
   # 週次レコードを月次と同じ正規形のCSVとして出力する。
   # Write weekly records using the same canonical conventions as monthly records.
   def self.output_weekly(rows, io = $stdout)
@@ -112,9 +118,9 @@ module Mstats2026
 
   # 指定したフィールド順を固定し、欠測値を空欄として出力する。
   # Preserve the requested field order and emit missing values as empty fields.
-  def self.output_fields(rows, fields, io)
+  def self.output_fields(rows, fields, io, header: true)
     csv = CSV.new(io)
-    csv << fields
+    csv << fields if header
     rows.keys.sort.each do |id|
       row = rows.fetch(id)
       area, areaj = area_names(row)

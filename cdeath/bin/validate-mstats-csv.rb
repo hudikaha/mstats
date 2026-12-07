@@ -193,7 +193,7 @@ end
 
 id_rows.flush
 previous_id = previous_where = nil
-IO.popen(['sort', id_rows.path], 'r') do |sorted|
+IO.popen(Mstats2026.sort_command(id_rows.path), 'r') do |sorted|
   sorted.each_line do |line|
     id, where = line.chomp.split("\t", 2)
     errors << "#{where}: duplicate id #{id} (first: #{previous_where})" if id == previous_id
@@ -201,6 +201,7 @@ IO.popen(['sort', id_rows.path], 'r') do |sorted|
     previous_where = where
   end
 end
+abort 'ID validation sort failed' unless $?.success?
 
 infant_rate_keys.each do |where, key|
   errors << "#{where}: infant mortality rate has no matching birth denominator" unless birth_keys.include?(key)
@@ -216,7 +217,7 @@ check_rates = lambda do |key, values|
   next if key.nil? || (values & Set.new(%w[crude asr])).empty?
   warnings << "derived death series has no raw-count row: #{key.tr("\t", '/')}" unless values.include?('')
 end
-IO.popen(['sort', rate_rows.path], 'r') do |sorted|
+IO.popen(Mstats2026.sort_command(rate_rows.path), 'r') do |sorted|
   sorted.each_line do |line|
     parts = line.chomp.split("\t", -1)
     rate = parts.pop
@@ -229,6 +230,7 @@ IO.popen(['sort', rate_rows.path], 'r') do |sorted|
     rates << rate
   end
 end
+abort 'rate validation sort failed' unless $?.success?
 check_rates.call(previous_key, rates)
 
 puts "files=#{ARGV.length} rows=#{total_rows}"

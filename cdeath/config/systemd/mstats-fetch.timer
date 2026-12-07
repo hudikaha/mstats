@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily HMD and Japanese monthly source update
+
+[Timer]
+OnCalendar=*-*-* 05:15:00 Asia/Tokyo
+RandomizedDelaySec=10m
+Persistent=true
+Unit=mstats-fetch.service
+
+[Install]
+WantedBy=timers.target

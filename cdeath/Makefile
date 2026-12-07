@@ -95,6 +95,83 @@ UPDATE_QUERY ?= l=ja&period=weekly&mode=country&metric=deaths&c=jpn~deu~eng&from
 UPDATE_CHECK_ID ?= MY31
 UPDATE_CHECK_PORT ?= 9449
 UPDATE_CONTROL_FILE ?= $(ROOT)/test/update-controls-20261207.json
+FETCH_ROOT ?= $(UPDATE_DIR)
+
+.PHONY: auto-fetch monthly-csv server-fetch-deploy server-fetch-seed server-fetch-credentials server-fetch-run server-fetch-enable server-fetch-status server-fetch-verify-baseline server-fetch-test-live test-fetch-estat test-weekly-bounded test-validator-sort check-weekly-bounded check-stmf-bounded
+auto-fetch:
+	ruby "$(ROOT)/bin/auto-fetch.rb" "$(FETCH_ROOT)"
+
+# 自動処理では確定値優先の週次をconfirmed-csvで一度だけ作る。
+# Automated runs generate confirmed-priority weeks once in confirmed-csv.
+monthly-csv:
+	@pop_sources=("$(POP_ARCHIVE_DIR)"/*.csv(N)); death_sources=("$(DCAUSE_SOURCE_DIR)"/*.csv(N)); revisions=("$(POP_REVISION_DIR)"/*.csv(N)); \
+	 $(VALIDATE_MONTHS); validate_months pop "$${pop_sources[@]}"; validate_months death "$${death_sources[@]}"; \
+	 mkdir -p "$(DATA_DIR)" "$(STATE_DIR)"; stamp=$$(date +%Y%m%d-%H%M%S); \
+	 pop="$(DATA_DIR)/jp-pop-$$stamp.csv"; death="$(DATA_DIR)/jp-dcause-$$stamp.csv"; \
+	 trap 'rm -f "$$pop.tmp" "$$death.tmp"' EXIT; \
+	 ruby "$(ROOT)/import/jp-pop.rb" "$${pop_sources[@]}" "$${revisions[@]}" > "$$pop.tmp"; \
+	 ruby "$(ROOT)/import/jp-dcause.rb" "$${death_sources[@]}" > "$$death.tmp"; \
+	 ruby "$(ROOT)/bin/validate-mstats-csv.rb" --require-src-url "$$pop.tmp" "$$death.tmp"; \
+	 mv "$$pop.tmp" "$$pop"; mv "$$death.tmp" "$$death"; echo "created $$pop"; echo "created $$death"
+
+test-fetch-estat:
+	ruby "$(ROOT)/test/fetch-estat-test.rb"
+
+test-weekly-bounded:
+	ruby "$(ROOT)/test/weekly-bounded-test.rb"
+
+test-validator-sort:
+	ruby "$(ROOT)/test/validator-sort-test.rb"
+
+check-stmf-bounded:
+	@mkdir -p "$(STATE_DIR)/bounded"; baseline=("$(DATA_DIR)"/stmf-weekly-<->-<->.csv(Nom)); test -n "$$baseline[1]"; \
+	 /usr/bin/time $(if $(filter Darwin,$(shell uname -s)),-l,-v) ruby "$(ROOT)/import/stmf-weekly.rb" "$(STMF_SOURCE)" \
+	 > "$(STATE_DIR)/bounded/stmf.csv" 2> "$(STATE_DIR)/bounded/stmf-time.log"; \
+	 cmp "$(STATE_DIR)/bounded/stmf.csv" "$$baseline[1]"; echo 'bounded STMF CSV matches existing baseline byte for byte'
+
+check-weekly-bounded:
+	@mkdir -p "$(STATE_DIR)/bounded"; \
+	 old=("$(DATA_DIR)"/jp-pop-cfm-legacy-<->-<->.csv(Nom)); pop=("$(DATA_DIR)"/jp-pop-<->-<->.csv(Nom)); \
+	 cfm=("$(DATA_DIR)"/jp-dcause-cfm-<->-<->.csv(Nom)); current=("$(DATA_DIR)"/jp-dcause-<->-<->.csv(Nom)); baseline=("$(DATA_DIR)"/jp-dcause-weekly-<->-<->.csv(Nom)); \
+	 test -n "$$old[1]" -a -n "$$pop[1]" -a -n "$$cfm[1]" -a -n "$$current[1]" -a -n "$$baseline[1]"; \
+	 { head -1 "$$old[1]"; tail -n +2 "$$old[1]"; tail -n +2 "$$pop[1]"; } > "$(STATE_DIR)/bounded/pop.csv"; \
+	 /usr/bin/time $(if $(filter Darwin,$(shell uname -s)),-l,-v) ruby "$(ROOT)/import/jp-dcause-weekly.rb" \
+	 --population "$(STATE_DIR)/bounded/pop.csv" --preferred-monthly "$$cfm[1]" "$$current[1]" \
+	 > "$(STATE_DIR)/bounded/weekly.csv" 2> "$(STATE_DIR)/bounded/time.log"; \
+	 cmp "$(STATE_DIR)/bounded/weekly.csv" "$$baseline[1]"; echo 'bounded weekly CSV matches existing baseline byte for byte'
+
+server-fetch-deploy:
+	@mkdir -p "$(STATE_DIR)"; tree=$$(git -C "$(ROOT)/.." write-tree); printf '%s\n' "$$tree" > "$(STATE_DIR)/fetch-tree.txt"; git -C "$(ROOT)/.." archive --format=tar.gz --output="$(STATE_DIR)/fetch-repo.tar.gz" "$$tree"
+	ssh $(UPDATE_SERVER) 'mkdir -p $(FETCH_ROOT)/repo $(FETCH_ROOT)/source $(FETCH_ROOT)/state $(FETCH_ROOT)/logs $(FETCH_ROOT)/tmp'
+	scp "$(STATE_DIR)/fetch-repo.tar.gz" $(UPDATE_SERVER):$(FETCH_ROOT)/fetch-repo.tar.gz
+	ssh $(UPDATE_SERVER) 'set -eu; tar -xzf $(FETCH_ROOT)/fetch-repo.tar.gz -C $(FETCH_ROOT)/repo; rm $(FETCH_ROOT)/fetch-repo.tar.gz; sudo -n apt-get install -y --no-install-recommends ruby-nokogiri libreoffice-calc zsh'
+	scp "$(STATE_DIR)/fetch-tree.txt" $(UPDATE_SERVER):$(FETCH_ROOT)/repo/DEPLOYED_TREE
+	ssh $(UPDATE_SERVER) 'mkdir -p $(FETCH_ROOT)/repo/cdeath/src; for name in popjp causejp causejp-cfm causejp-cfm-yearly popjp-cfm-legacy popjp-revised infantjp stmf; do mkdir -p $(FETCH_ROOT)/source/$$name; ln -sfn $(FETCH_ROOT)/source/$$name $(FETCH_ROOT)/repo/cdeath/src/$$name; done'
+
+server-fetch-seed:
+	@for name in popjp causejp causejp-cfm causejp-cfm-yearly popjp-cfm-legacy popjp-revised infantjp stmf; do \
+	 test -d "$(ROOT)/src/$$name" || { echo "source directory missing: $$name"; exit 1; }; \
+	 rsync -rL --ignore-existing "$(ROOT)/src/$$name/" $(UPDATE_SERVER):$(FETCH_ROOT)/source/$$name/; done
+
+server-fetch-credentials:
+	@test -s "$(HOME)/.config/mstats/hmdpass.txt"
+	ssh $(UPDATE_SERVER) 'set -eu; tmp=$$(mktemp); trap '\''rm -f "$$tmp"'\'' EXIT; cat > "$$tmp"; sudo -n install -m 600 -o magician -g magician "$$tmp" /home/magician/.config/mstats/hmdpass.txt' < "$(HOME)/.config/mstats/hmdpass.txt"
+
+server-fetch-run:
+	ssh $(UPDATE_SERVER) 'sudo -n systemctl start --no-block mstats-fetch.service; systemctl show mstats-fetch.service -p ActiveState -p SubState'
+
+server-fetch-enable:
+	@test "$(FETCH_ROOT)" = /home/magician/mstats || { echo 'systemd templates require the documented server path'; exit 1; }
+	ssh $(UPDATE_SERVER) 'set -eu; sudo -n touch $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n chown magician:magician $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n chmod 640 $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n install -m 644 $(FETCH_ROOT)/repo/cdeath/config/systemd/mstats-fetch.service $(FETCH_ROOT)/repo/cdeath/config/systemd/mstats-fetch.timer /etc/systemd/system/; sudo -n systemctl daemon-reload; sudo -n systemctl enable --now mstats-fetch.timer'
+
+server-fetch-status:
+	ssh $(UPDATE_SERVER) 'systemctl list-timers mstats-fetch.timer --no-pager; cat $(FETCH_ROOT)/state/fetch-status.json'
+
+server-fetch-verify-baseline:
+	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/bin/check-fetch-baseline.rb $(FETCH_ROOT) $(FETCH_ROOT)/repo/cdeath/test/fetch-baseline-20261207.json'
+
+server-fetch-test-live:
+	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/test/fetch-estat-live.rb $(FETCH_ROOT)'
 
 .PHONY: fetch-source prepare-pop-reports prepare-pop-revisions
 fetch-source:
@@ -242,6 +319,8 @@ validate_weekly_csv() { \
 endef
 
 help:
+	@echo 'server自動取得: server-fetch-deploy → server-fetch-seed → server-fetch-credentials → server-fetch-enable → server-fetch-run'
+	@echo '  server-fetch-statusで次回実行と取得・変換の結果を確認（公開index切替はserver-update-*）'
 	@echo '新server更新: server-update-setup → server-update-prepare → server-update-upload → server-update-import → server-update-verify → server-update-activate'
 	@echo '  UPDATE_INDEX=mstatsYYYYMMDD UPDATE_FILES="/absolute/path/file.csv ..." EXPECTED_COUNT=N (activate時)'
 	@echo 'make fetch-source SOURCE_URL=... SOURCE_PATH=... 原資料を保存（既存fileを上書きしない）'
@@ -325,7 +404,7 @@ fetch-pop:
 	@mkdir -p "$(STATE_DIR)"; \
 	 result="$(STATE_DIR)/codex-pop-result.txt"; log="$(STATE_DIR)/codex-pop.log"; rm -f "$$result" "$$log"; \
 	 files=("$(POP_ARCHIVE_DIR)"/*.csv(N)); names=(); for file in "$${files[@]}"; do names+=("$${file:t:r}"); done; names=("$${(@on)names}"); \
-	 latest=$${names[-1]}; next=$$(date -j -f '%Y-%m' -v+1m "$$latest" '+%Y-%m'); SECONDS=0; \
+	 latest=$${names[-1]}; next=$$(ruby -rdate -e 'puts((Date.strptime(ARGV[0], "%Y-%m") >> 1).strftime("%Y-%m"))' "$$latest"); SECONDS=0; \
 	 prompt="$(POP_URL)を起点に、人口推計月次の$${next}以降が新しく公開されているかだけを確認してください。$(POP_ARCHIVE_DIR)にある既存CSVの内容は読まず、検証もしないでください。公開済みならe-Statが提供するCSVを$(POP_ARCHIVE_DIR)/YYYY-MM.csvとして保存し、既存ファイルは変更・上書きしないでください。XLSXの解析やCSVへの変換は不要です。連続して複数月が公開済みなら取得し、最初の未公開月で止めてください。リポジトリ内のコードは変更しないでください。最後に取得した月、または$${next}が未公開だったことだけを日本語で簡潔に報告してください。"; \
 	 echo; \
 	 echo "[Codex] 人口推計月次の$${next}以降が公開済みか確認します。"; \
@@ -345,7 +424,7 @@ fetch-death:
 	@mkdir -p "$(STATE_DIR)"; \
 	 result="$(STATE_DIR)/codex-death-result.txt"; log="$(STATE_DIR)/codex-death.log"; rm -f "$$result" "$$log"; \
 	 files=("$(DCAUSE_SOURCE_DIR)"/*.csv(N)); names=(); for file in "$${files[@]}"; do names+=("$${file:t:r}"); done; names=("$${(@on)names}"); \
-	 latest=$${names[-1]}; next=$$(date -j -f '%Y-%m' -v+1m "$$latest" '+%Y-%m'); SECONDS=0; \
+	 latest=$${names[-1]}; next=$$(ruby -rdate -e 'puts((Date.strptime(ARGV[0], "%Y-%m") >> 1).strftime("%Y-%m"))' "$$latest"); SECONDS=0; \
 	 prompt="$(DCAUSE_URL)を起点に、人口動態統計月報概数の$${next}以降に対応する保管第6表・死因簡単分類CSVが新しく公開されているかだけを確認してください。$(DCAUSE_SOURCE_DIR)にある既存CSVの内容は読まず、検証もしないでください。公開済みならe-Statが提供するCSVを$(DCAUSE_SOURCE_DIR)/YYYY-MM.csvとして保存し、既存ファイルは変更・上書きしないでください。XLSXの解析やCSVへの変換は不要です。連続して複数月が公開済みなら取得し、最初の未公開月で止めてください。リポジトリ内のコードは変更しないでください。最後に取得した月、または$${next}が未公開だったことだけを日本語で簡潔に報告してください。"; \
 	 echo; \
 	 echo "[Codex] 月次死因CSVの$${next}以降が公開済みか確認します。"; \
@@ -496,8 +575,8 @@ csv:
 	    pop_names=(); for file in "$${pop_sources[@]}"; do pop_names+=("$${file:t:r}"); done; pop_names=("$${(@on)pop_names}"); \
 	    death_names=(); for file in "$${death_sources[@]}"; do death_names+=("$${file:t:r}"); done; death_names=("$${(@on)death_names}"); \
 	    pop_latest=$${pop_names[-1]}; death_latest=$${death_names[-1]}; \
-	    pop_next=$$(date -j -f '%Y-%m' -v+1m "$$pop_latest" '+%Y-%m'); \
-	    death_next=$$(date -j -f '%Y-%m' -v+1m "$$death_latest" '+%Y-%m'); \
+	    pop_next=$$(ruby -rdate -e 'puts((Date.strptime(ARGV[0], "%Y-%m") >> 1).strftime("%Y-%m"))' "$$pop_latest"); \
+	    death_next=$$(ruby -rdate -e 'puts((Date.strptime(ARGV[0], "%Y-%m") >> 1).strftime("%Y-%m"))' "$$death_latest"); \
 	    echo "新しい人口推計月次（$${pop_next}以降）を取ってきて、とAIに頼んでください。場所は" '$(POP_URL)'; \
 	    echo "新しい月次死因CSV（$${death_next}以降）を取ってきて、とAIに頼んでください。場所は" '$(DCAUSE_URL)'; \
 	  fi
@@ -532,7 +611,7 @@ confirmed-sample-csv:
 	 mkdir -p "$(STATE_DIR)"; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	 cp "$$book" "$$tmp/1999.xls"; mkdir "$$tmp/csv"; \
 	 echo '[confirmed-sample-csv] 1999年人口bookを変換します。'; \
-	 launchctl asuser $$(id -u) soffice --headless \
+	 $(SOFFICE_RUN) --headless \
 	   --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true,false,false,-1' \
 	   --outdir "$$tmp/csv" "$$tmp/1999.xls" >/dev/null; \
 	 csv_files=("$$tmp/csv/"*.csv(N)); (( $$#csv_files == 3 )) || { echo "soffice created $$#csv_files of 3 expected population CSVs"; exit 1; }; \
@@ -555,7 +634,7 @@ confirmed-csv:
 	 cp "$${pop_books[@]}" "$$tmp/books/"; \
 	 echo '[confirmed-csv] 確定人口bookの全sheetをCSVへ変換します。'; \
 	 started=$$SECONDS; \
-	 launchctl asuser $$(id -u) soffice --headless \
+	 $(SOFFICE_RUN) --headless \
 	   --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true,false,false,-1' \
 	   --outdir "$$tmp/pop-csv" "$$tmp/books/"*.xls >/dev/null; \
 	 converted_books=("$$tmp/pop-csv/"*.csv(N)); \

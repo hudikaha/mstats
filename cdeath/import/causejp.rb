@@ -59,15 +59,11 @@ begin
 
   phase = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   weekly_deaths = merge_preferred_monthly(deaths, options[:preferred_monthly])
-  weekly = build_weekly(weekly_deaths, populations)
-  warn format('causejp weekly generation: %.2fs (%d records)',
-              Process.clock_gettime(Process::CLOCK_MONOTONIC) - phase, weekly.size)
-
-  phase = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-  Mstats2026.output_weekly(weekly, weekly_temp)
+  deaths = nil
+  weekly_count = output_weekly_bounded(weekly_deaths, populations, weekly_temp)
   weekly_temp.flush
-  warn format('causejp weekly output: %.2fs',
-              Process.clock_gettime(Process::CLOCK_MONOTONIC) - phase)
+  warn format('causejp weekly generation/output: %.2fs (%d records)',
+              Process.clock_gettime(Process::CLOCK_MONOTONIC) - phase, weekly_count)
 
   monthly_temp.close
   weekly_temp.close

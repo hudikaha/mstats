@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-07",
+  "series": [
+    {
+      "prefix": "jp-pop",
+      "rows": 1935,
+      "sha256": "e592aff03cd0c9af2da0bd6aff3e97a836672e176f9ba2eedbfc6652862e59ab"
+    },
+    {
+      "prefix": "jp-pop-cfm-legacy",
+      "rows": 345,
+      "sha256": "acd2ea516bf3c41368d06fcacb0b3aa3e5924eb3bbb34cae351ec179fc3c0b36"
+    },
+    {
+      "prefix": "jp-dcause",
+      "rows": 85848,
+      "sha256": "fbf50eee2dc8793aa23437108f341aaa9cef2f0a44f61a5fb0ebef587708cbef"
+    },
+    {
+      "prefix": "jp-dcause-cfm",
+      "rows": 130392,
+      "sha256": "1501c65d8dc24c3ce4825ac5357c3f32b3930c47cbec79fdc55f2abb5a8062bf"
+    },
+    {
+      "prefix": "jp-dcause-weekly",
+      "rows": 1897432,
+      "sha256": "184cd0a558c9eb0cbfb47b75b7542f5f2aeb256c40a000384d9a501d28f0f787"
+    },
+    {
+      "prefix": "jp-yearly",
+      "rows": 27679,
+      "sha256": "106572c335643d32030110aa546e65c5283523c196d0a4dbcd1b0ccb1f1b31c3"
+    },
+    {
+      "prefix": "jp-yearly-cfm",
+      "rows": 43248,
+      "sha256": "79ae116f8c06410e8f064389166852a454c37a253f3c9195da64f7506927560c"
+    },
+    {
+      "prefix": "jp-infant-yearly",
+      "rows": 104,
+      "sha256": "20d73125bc80fba7308c39ab5643b6c301b49d6c3ee070da9560107c03c97be5"
+    },
+    {
+      "prefix": "stmf-weekly",
+      "rows": 411660,
+      "sha256": "eacdb57d9e42006010266ef0ab4ade61bd65f6deff413aee52a1f99c3e979b13"
+    }
+  ]
+}

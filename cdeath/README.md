@@ -24,6 +24,10 @@ The Web runtime and Elasticsearch moved to `153.127.51.230`. Use the
 Historical `cod`, `codtr`, `upload` and `logstash` recipes below retain the old
 server defaults and paths; they are not the new-server import procedure.
 
+Server-side daily source fetching and conversion are described in
+[automated source fetching](../docs/AUTO_FETCH.md). This uses deterministic e-Stat
+table selection and the existing HMD account; it does not invoke Codex.
+
 ## Historical routine on the old server
 
 Population, cause-of-death, and STMF source CSVs are read through links below
