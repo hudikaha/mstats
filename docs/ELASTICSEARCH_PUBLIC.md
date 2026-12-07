@@ -132,3 +132,12 @@ existing Web, ES and cron services were not stopped. The `mstats` alias now poin
 cleanup and overlays from the August 21 index previously read by the page were retained.
 See the [update record](DATA_UPDATE.md) for sources, full comparisons, public checks and the
 server-fetch environment still to be built.
+
+## Fixed-index updates from December 8 (configured December 7, 2026)
+
+Magician's 05:15 JST cron fetches HMD/e-Stat, converts CSVs and applies differences.
+All 3,873,138 records were copied from `mstats20261207` into `mstats20261208`; today's alias remains
+unchanged. The first December 8 run switches `mstats` to the copy, then later runs correct/add rows
+in that same index. No daily index recreation occurs; the original index is retained.
+Cron owns scheduling, while a systemd service provides execution limits; the old timer is disabled.
+See [automated fetching and publication](AUTO_FETCH.md) for configuration, tests and update history.

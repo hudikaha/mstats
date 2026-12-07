@@ -27,6 +27,10 @@ server defaults and paths; they are not the new-server import procedure.
 Server-side daily source fetching and conversion are described in
 [automated source fetching](../docs/AUTO_FETCH.md). This uses deterministic e-Stat
 table selection and the existing HMD account; it does not invoke Codex.
+Scheduling is in magician's crontab at 05:15 JST. The resource-limited service runs
+`daily-update.rb`: from December 8, 2026 it switches to the pre-created
+`mstats20261208` copy and applies validated CSV changes to that fixed index.
+Later daily runs reuse the same index. `mstats-fetch.timer` is disabled.
 
 ## Historical routine on the old server
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Fetch and convert HMD and Japanese monthly statistics
+Description=Fetch HMD/e-Stat CSVs and update the fixed mstats index (cron)
 Wants=network-online.target
 After=network-online.target
 
@@ -13,7 +13,7 @@ Environment=TZ=Asia/Tokyo
 Environment=TMPDIR=/home/magician/mstats/tmp
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 WorkingDirectory=/home/magician/mstats/repo
-ExecStart=/usr/bin/ruby /home/magician/mstats/repo/cdeath/bin/auto-fetch.rb /home/magician/mstats
+ExecStart=/usr/bin/ruby /home/magician/mstats/repo/cdeath/bin/daily-update.rb /home/magician/mstats
 ExecStopPost=/usr/bin/ruby /home/magician/mstats/repo/cdeath/bin/finish-fetch.rb /home/magician/mstats
 TimeoutStartSec=2h
 Nice=10

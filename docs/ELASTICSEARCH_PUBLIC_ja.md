@@ -114,3 +114,12 @@ Logstash 7.14.0は一回実行用Dockerで使用し、既存Web・ES・cronは�
 `mstats` aliasは3,873,138件の`mstats20261207`を指す。`morttr.rb`・`morttr2.rb`もalias参照へ統一した。
 旧画面が直接読んでいた8月21日版の列名整理・overlayも保持した。
 取得対象、原資料、全件照合、公開確認、次の自動取得環境の未実施事項は[更新記録](DATA_UPDATE_ja.md)を参照。
+
+## 2026-12-08からの固定index更新（12月7日に設定）
+
+magicianのcrontabへ毎朝05:15 JSTのHMD/e-Stat取得・CSV生成・差分反映を登録した。
+`mstats20261207`の全3,873,138件を`mstats20261208`へコピー済みで、12月7日のaliasは元のまま。
+12月8日の初回実行で`mstats`をコピーへ切り替え、以後は同じindexの変更行・新規IDを更新する。
+日次のindex再作成は行わない。元indexは保持する。
+起動予定はcron、実行のresource制限だけsystemd serviceを使い、旧timerは無効。
+設定・検証・更新履歴は[自動取得・更新](AUTO_FETCH_ja.md)を参照する。

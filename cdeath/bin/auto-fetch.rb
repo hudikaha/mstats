@@ -117,7 +117,7 @@ File.open(File.join(state, 'fetch.lock'), File::RDWR | File::CREAT, 0o600) do |l
       File.chmod(0o644, path) unless (File.stat(path).mode & 0o777) == 0o644
     end
     ready = {completed_at: Time.now.iso8601, changed_sources: changed, files: files,
-             publication: 'not_applied', note: 'Use dated-index import, verification and alias activation for publication.'}
+             publication: 'not_applied', note: 'Validated CSVs are applied automatically by the fixed-index publisher.'}
     save_json(File.join(state, 'ready.json'), ready) unless changed.empty?
     save_json(converted_path, current)
     status.merge!(status: changed.empty? ? 'unchanged' : 'ready', phase: 'complete', changed_sources: changed,

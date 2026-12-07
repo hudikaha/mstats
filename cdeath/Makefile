@@ -96,6 +96,24 @@ UPDATE_CHECK_ID ?= MY31
 UPDATE_CHECK_PORT ?= 9449
 UPDATE_CONTROL_FILE ?= $(ROOT)/test/update-controls-20261207.json
 FETCH_ROOT ?= $(UPDATE_DIR)
+PUBLISH_INDEX ?= mstats20261208
+PUBLISH_START ?= 2026-12-08
+
+.PHONY: test-publish-csv server-publish-seed server-publish-check server-publish-catalog-check server-publish-test-live
+test-publish-csv:
+	ruby "$(ROOT)/test/publish-csv-test.rb"
+
+server-publish-seed:
+	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/bin/publish-csv.rb seed $(FETCH_ROOT) $(PUBLISH_INDEX) $(PUBLISH_START)'
+
+server-publish-check:
+	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/bin/publish-csv.rb check $(FETCH_ROOT)'
+
+server-publish-test-live:
+	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/test/publish-csv-live.rb $(FETCH_ROOT)'
+
+server-publish-catalog-check:
+	ssh $(UPDATE_SERVER) 'mkdir -p $(FETCH_ROOT)/state/catalog-check; sudo -n systemd-run --quiet --wait --collect --pipe --unit=mstats-catalog-check --property=User=magician --property=MemoryMax=1G --property=MemorySwapMax=0 --property=CPUQuota=100% --property=Nice=10 --setenv=HOME=/home/magician --setenv=TMPDIR=$(FETCH_ROOT)/tmp --setenv=REQUEST_METHOD=GET /usr/bin/ruby /home/magician/fujikawa/covid19/morttr.rb --index mstats --cache-dir $(FETCH_ROOT)/state/catalog-check --rebuild-catalog'
 
 .PHONY: auto-fetch monthly-csv server-fetch-deploy server-fetch-seed server-fetch-credentials server-fetch-run server-fetch-enable server-fetch-status server-fetch-verify-baseline server-fetch-check-readable server-fetch-test-live test-fetch-estat test-weekly-bounded test-validator-sort check-weekly-bounded check-stmf-bounded
 auto-fetch:
@@ -162,10 +180,10 @@ server-fetch-run:
 
 server-fetch-enable:
 	@test "$(FETCH_ROOT)" = /home/magician/mstats || { echo 'systemd templates require the documented server path'; exit 1; }
-	ssh $(UPDATE_SERVER) 'set -eu; sudo -n touch $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n chown magician:magician $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n chmod 640 $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n install -m 644 $(FETCH_ROOT)/repo/cdeath/config/systemd/mstats-fetch.service $(FETCH_ROOT)/repo/cdeath/config/systemd/mstats-fetch.timer /etc/systemd/system/; sudo -n systemctl daemon-reload; sudo -n systemctl enable --now mstats-fetch.timer'
+	ssh $(UPDATE_SERVER) 'set -eu; if systemctl cat mstats-fetch.timer >/dev/null 2>&1; then sudo -n systemctl disable --now mstats-fetch.timer; fi; sudo -n touch $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n chown magician:magician $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n chmod 640 $(FETCH_ROOT)/logs/auto-fetch.log; sudo -n install -m 644 $(FETCH_ROOT)/repo/cdeath/config/systemd/mstats-fetch.service /etc/systemd/system/; sudo -n systemctl daemon-reload; ruby $(FETCH_ROOT)/repo/cdeath/bin/install-fetch-cron.rb $(FETCH_ROOT)'
 
 server-fetch-status:
-	ssh $(UPDATE_SERVER) 'systemctl list-timers mstats-fetch.timer --no-pager; cat $(FETCH_ROOT)/state/fetch-status.json'
+	ssh $(UPDATE_SERVER) 'crontab -l; cat $(FETCH_ROOT)/state/fetch-status.json; test ! -e $(FETCH_ROOT)/state/publish-status.json || cat $(FETCH_ROOT)/state/publish-status.json; test ! -e $(FETCH_ROOT)/state/daily-status.json || cat $(FETCH_ROOT)/state/daily-status.json'
 
 server-fetch-verify-baseline:
 	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/bin/check-fetch-baseline.rb $(FETCH_ROOT) $(FETCH_ROOT)/repo/cdeath/test/fetch-baseline-20261207.json'

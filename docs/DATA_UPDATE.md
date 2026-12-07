@@ -2,6 +2,11 @@
 
 English | [日本語](DATA_UPDATE_ja.md)
 
+Subsequent operating change (December 7, 2026): magician's 05:15 cron fetches, converts and applies
+CSV differences. `mstats20261208` was copied once from the live index. The first December 8 run
+switches the alias, then future runs update that same index. The new-index creation procedure below
+is not repeated for each update. See [automated fetching and publication](AUTO_FETCH.md).
+
 ## Update scope on 2026-12-07
 
 1. HMD STMF: pooled CSV updated October 26, 2026; 411,660 converted records through 2026w42.

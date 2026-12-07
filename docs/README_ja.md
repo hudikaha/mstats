@@ -12,4 +12,4 @@
 - [KCOR設計](../vdeath/docs/KCOR_ja.md)
 - [vdeath個票変換](../vdeath/docs/IMPORT_ja.md)
 - [HMD・日本統計の更新記録・再実行手順](DATA_UPDATE_ja.md)
-- [新サーバでの統計データ自動取得](AUTO_FETCH_ja.md)
+- [cronによる取得・固定index更新](AUTO_FETCH_ja.md)
