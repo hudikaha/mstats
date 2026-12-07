@@ -83,6 +83,39 @@ rescue ArgumentError, TypeError
     raise ArgumentError, "invalid population value: #{value.inspect}"
 end
 
+# 月報Excelから変換したCSVは、引用符内の桁区切りと複数行見出しをCSV parserで読む。
+# Parse quoted thousands separators and multiline headers in converted monthly reports.
+def report_population_csv(file)
+    return nil unless File.open(file, &:readline).start_with?(',,,,,')
+
+    rows = CSV.read(file)
+    dates = rows.flat_map { |row| row.compact }.filter_map do |value|
+        value.tr('０-９', '0-9')[/(\d{4})年(\d+)月1日現在/, 0]
+    end.uniq
+    raise "expected two population dates: #{file}" unless dates.length == 2
+
+    CSV.generate do |out|
+        out << %w[人口区分 時点 年齢階級 区分 単位 男女計 男 女]
+        count = 0
+        rows.each do |row|
+            break if row.compact.join.delete(' 　').include?('割合')
+            age = row[0].to_s.tr('０-９', '0-9').delete(' 　').tr('〜', '～')
+            age = age.sub(/\A(\d+)～(\d+)(歳)?\z/, '\\1歳～\\2歳')
+            next unless $ages.key?(age)
+
+            [['総人口', dates[0] + '（概算値）', '万人', 3],
+             ['総人口', dates[1] + '（確定値）', '千人', 7],
+             ['日本人人口', dates[1] + '（確定値）', '千人', 10]].each do |group, date, unit, column|
+                values = row[column, 3].map { |v| v.to_s.delete(',').strip }
+                raise "invalid report population: #{file} #{age}" unless values.all? { |v| v.match?(/\A\d+\z/) }
+                out << [group, date, age, '人口', unit, *values]
+                count += 1
+            end
+        end
+        raise "expected 66 population rows, got #{count}: #{file}" unless count == 66
+    end
+end
+
 ARGV.each do |file|
     $firstflag = true
     csvtext = ''
@@ -91,7 +124,9 @@ ARGV.each do |file|
 
     year1 = month1 = year2 = month2 = 0
     $flipflag = false
+    report_csv = report_population_csv(file)
     File.foreach(file) do |line|
+        break if report_csv
         next if line =~ /外国人人口/ # 2025-04.csv から
         line = line.tr('０-９', '0-9').gsub(/\(/, '（').gsub(/\)/, '）').gsub(/〜/, '～')
         line = line.gsub(/ |　/, '') if line =~ /平.*成/
@@ -152,6 +187,7 @@ ARGV.each do |file|
         end
     end
 
+    csvtext = report_csv if report_csv
     #STDERR.print csvtext
     #exit
 

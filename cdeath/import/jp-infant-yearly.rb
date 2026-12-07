@@ -7,8 +7,14 @@ require_relative 'mstats2026'
 
 abort 'Usage: jp-infant-yearly.rb INFANT_6-1.csv PERINATAL_8-1.csv > YEARLY.csv' unless ARGV.length == 2
 
-INFANT_URL = 'https://www.e-stat.go.jp/stat-search/file-download?fileKind=1&statInfId=000040316556'
-PERINATAL_URL = 'https://www.e-stat.go.jp/stat-search/file-download?fileKind=1&statInfId=000040316620'
+# 採用した原表の年から出典URLを決め、旧版も再現できるようにする。
+# Select provenance by source edition while retaining reproducibility of older files.
+EDITION_IDS = {2024 => %w[000040316556 000040316620], 2025 => %w[000040502588 000040502652]}.freeze
+source_ids = ARGV.each_with_index.map do |path, index|
+  edition = File.basename(path)[/\A\d{4}/]&.to_i
+  EDITION_IDS.fetch(edition) { abort "Unknown source edition: #{path}" }.fetch(index)
+end
+INFANT_URL, PERINATAL_URL = source_ids.map { |id| "https://www.e-stat.go.jp/stat-search/file-download?fileKind=1&statInfId=#{id}" }
 FROM_YEAR = 2000
 
 # 日本語: e-Statの複数行headerを飛ばし、年次を先頭列に持つ行だけを読む。

@@ -11,3 +11,4 @@
 - [公開Elasticsearch APIの運用](ELASTICSEARCH_PUBLIC_ja.md)
 - [KCOR設計](../vdeath/docs/KCOR_ja.md)
 - [vdeath個票変換](../vdeath/docs/IMPORT_ja.md)
+- [HMD・日本統計の更新記録・再実行手順](DATA_UPDATE_ja.md)

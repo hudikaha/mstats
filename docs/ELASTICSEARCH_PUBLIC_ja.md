@@ -14,7 +14,7 @@ server-side CGIは外部DNSやTLSを経由せず、loopback専用listener
 
 ```text
 公開名  Elasticsearchでの接続先
-mstats  alias -> mstats20260819
+mstats  alias -> mstats20261207
 kcor    alias -> kcor20260816
 vdeath  alias -> vdeath20260816（接種後死亡data）
 indiv   alias -> indiv20260816（週単位匿名化IND）
@@ -106,3 +106,11 @@ CodexとLogstashは通常のPATHに見つからず、Pythonのpandas・xlrd・op
 
 既存MakefileにはmacOS用`date -j`、旧server名、`/Users`固定pathが残るため、
 サーバー自動取得には取得環境とLinux対応を整備する必要がある。取得・投入・cron変更は未実施。
+
+## 2026-12-07のdata更新完了
+
+上記の初回調査後、新serverに`/home/magician/mstats/`の投入用helper・設定・dataを配置した。
+Logstash 7.14.0は一回実行用Dockerで使用し、既存Web・ES・cronは停止していない。
+`mstats` aliasは3,873,138件の`mstats20261207`を指す。`morttr.rb`・`morttr2.rb`もalias参照へ統一した。
+旧画面が直接読んでいた8月21日版の列名整理・overlayも保持した。
+取得対象、原資料、全件照合、公開確認、次の自動取得環境の未実施事項は[更新記録](DATA_UPDATE_ja.md)を参照。

@@ -218,7 +218,7 @@ CACHE_MAX_BYTES = 1024 * 1024 * 1024
 CACHE_MAX_AGE = 30 * 24 * 60 * 60
 DEFAULT_CACHE_DIR = '/var/cache/medicalfacts/mortyear'
 
-opts = { index: 'mstats20260821', debug: false, fixture: nil, catalog_csv: [], summary: false,
+opts = { index: 'mstats', debug: false, fixture: nil, catalog_csv: [], summary: false,
          process_cache_jobs: nil, verify_cache: false, rebuild_catalog: false,
          cache_dir: DEFAULT_CACHE_DIR }
 OptionParser.new do |parser|

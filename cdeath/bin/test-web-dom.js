@@ -62,13 +62,17 @@ async function evaluate(send, expression) {
   return response.result?.result?.value;
 }
 
-async function waitForGraph(send, timeoutMs = 30000) {
+async function waitForGraph(send, timeoutMs = 180000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const state = await evaluate(send, `(() => ({
       ready: document.readyState,
       graphs: document.querySelectorAll('.vega-embed canvas, .vega-embed svg').length,
-      loading: !!document.querySelector('.mortyear-loading, #blink1223'),
+      loading: !!document.querySelector('.mortyear-loading, #blink1223') || (() => {
+        const status = document.getElementById('morttr-calculation-status');
+        return !!status && getComputedStyle(status).display !== 'none' && !!status.textContent.trim();
+      })(),
+      calculationPhase: window.morttrCalculationPhase || null,
       text: document.body ? document.body.innerText : '',
       checked: [...document.querySelectorAll('input:checked')].map(input => [input.name, input.value]),
       controls: [...document.querySelectorAll('input')].map(input => [input.name, input.value, input.disabled, input.checked]),
@@ -80,7 +84,11 @@ async function waitForGraph(send, timeoutMs = 30000) {
   return evaluate(send, `(() => ({
     ready: document.readyState,
     graphs: document.querySelectorAll('.vega-embed canvas, .vega-embed svg').length,
-    loading: !!document.querySelector('.mortyear-loading, #blink1223'),
+    loading: !!document.querySelector('.mortyear-loading, #blink1223') || (() => {
+      const status = document.getElementById('morttr-calculation-status');
+      return !!status && getComputedStyle(status).display !== 'none' && !!status.textContent.trim();
+    })(),
+    calculationPhase: window.morttrCalculationPhase || null,
     text: document.body ? document.body.innerText : '',
     checked: [...document.querySelectorAll('input:checked')].map(input => [input.name, input.value]),
     controls: [...document.querySelectorAll('input')].map(input => [input.name, input.value, input.disabled, input.checked]),

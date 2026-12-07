@@ -17,7 +17,14 @@ cdeath/
 CSV files are not stored below this repository. Source and generated CSV paths
 must point to external data directories.
 
-## Routine update
+## New-server updates
+
+The Web runtime and Elasticsearch moved to `153.127.51.230`. Use the
+`server-update-*` Make targets documented in [the update procedure](../docs/DATA_UPDATE.md).
+Historical `cod`, `codtr`, `upload` and `logstash` recipes below retain the old
+server defaults and paths; they are not the new-server import procedure.
+
+## Historical routine on the old server
 
 Population, cause-of-death, and STMF source CSVs are read through links below
 `src/`. Generated CSVs are written through the `out` link. Run either
@@ -137,18 +144,18 @@ ln -sfn data/jp-dcause-mstats2026-YYYYMMDD-HHMM.csv jp-dcause-mstats2026.csv
 ln -sfn data/jp-pop-mstats2026-YYYYMMDD-HHMM.csv jp-pop-mstats2026.csv
 ```
 
-The current physical index is `mstats20260819`. It uses the mapping in
+The current physical index is `mstats20261207` (updated 2026-12-07). It uses the mapping in
 `config/elasticsearch/mstats2026.json`; every `age_*` field uses
 `scaled_float` with a scaling factor of 100. Monthly integers and weekly values
 rounded to two decimal places can therefore share the same fields. The mapping
 keeps dynamic fields enabled and applies the numeric rule through an
 `age_*` dynamic template.
 
-The private server configuration `~/mstats/mstats2026.conf` has four inputs for
+The legacy server configuration `~/mstats/mstats2026.conf` has four inputs for
 monthly population, monthly causes, weekly Japanese causes, and weekly STMF
 data. Credentials are read from the private credential file when Make invokes
 Logstash. The public logical name `mstats` is an alias
-for `mstats20260819`.
+for `mstats20261207`.
 
 The server has `/Users -> /home`, so `mstats2026.conf` follows the existing
 fixed-path convention and reads `/Users/magician/mstats/*.csv`. Import through

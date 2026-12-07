@@ -16,7 +16,7 @@ CGI environment variable `MSTATS_ELASTIC_URL` (for example
 
 ```text
 public name  Elasticsearch target
-mstats       alias -> mstats20260819
+mstats       alias -> mstats20261207
 kcor         alias -> kcor20260816
 vdeath       alias -> vdeath20260816 (post-vaccination death data)
 indiv        alias -> indiv20260816 (weekly-anonymized IND)
@@ -122,3 +122,13 @@ the public mstats API returned HTTP 200.
 Existing Makefiles retain macOS `date -j`, old server defaults and fixed `/Users`
 paths. Automated server fetching needs a prepared environment and Linux-compatible
 recipes. No data fetching, imports or cron changes were performed.
+
+## Completed data update on 2026-12-07
+
+After the initial inspection above, import helpers, configuration and data were installed under
+`/home/magician/mstats/` on the new server. Logstash 7.14.0 ran in one-shot Docker containers;
+existing Web, ES and cron services were not stopped. The `mstats` alias now points to
+`mstats20261207` with 3,873,138 records. Both morttr page names use that alias. The column-name
+cleanup and overlays from the August 21 index previously read by the page were retained.
+See the [update record](DATA_UPDATE.md) for sources, full comparisons, public checks and the
+server-fetch environment still to be built.

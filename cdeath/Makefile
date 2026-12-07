@@ -1,5 +1,6 @@
 SHELL := /bin/zsh
 .SHELLFLAGS := -eu -o pipefail -c
+.DEFAULT_GOAL := help
 
 # Target flow
 #
@@ -20,6 +21,11 @@ SHELL := /bin/zsh
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 POP_ARCHIVE_DIR ?= $(ROOT)/src/popjp
+POP_REVISION_DIR ?= $(ROOT)/src/popjp-revised
+POP_REPORT_DIR ?= $(ROOT)/src/popjp-reports
+SOURCE_URL ?=
+SOURCE_PATH ?=
+SOFFICE_RUN := $(if $(filter Darwin,$(shell uname -s)),launchctl asuser $(shell id -u)) soffice
 DCAUSE_SOURCE_DIR ?= $(ROOT)/src/causejp
 DCAUSE_CFM_DIR ?= $(ROOT)/src/causejp-cfm
 DCAUSE_CFM_YEARLY_DIR ?= $(ROOT)/src/causejp-cfm-yearly
@@ -28,8 +34,8 @@ STMF_DIR ?= $(ROOT)/src/stmf
 STMF_SOURCE ?= $(STMF_DIR)/stmf.csv
 US_MORTYEAR_SOURCE ?= $(ROOT)/import/us-mortyear-series.csv
 JP_INFANT_DIR ?= $(ROOT)/src/infantjp
-JP_INFANT_SOURCE ?= $(JP_INFANT_DIR)/2024-infant-6-1.csv
-JP_PERINATAL_SOURCE ?= $(JP_INFANT_DIR)/2024-perinatal-8-1.csv
+JP_INFANT_SOURCE ?= $(JP_INFANT_DIR)/2025-infant-6-1.csv
+JP_PERINATAL_SOURCE ?= $(JP_INFANT_DIR)/2025-perinatal-8-1.csv
 WPP_DIR ?= $(ROOT)/src/wpp
 WPP_BASE_URL := https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES
 WPP_DEMOGRAPHIC := $(WPP_DIR)/WPP2024_Demographic_Indicators_Medium.csv.gz
@@ -78,6 +84,103 @@ YEARLY_INDEX ?= mstats20260819
 SOURCE_INDEX ?= mstats20260818
 LOGSTASH ?= /usr/share/logstash/bin/logstash
 CODEX ?= codex
+UPDATE_SERVER ?= magician@153.127.51.230
+UPDATE_DIR ?= /home/magician/mstats
+UPDATE_INDEX ?= mstats$(shell date +%Y%m%d)
+UPDATE_FILES ?=
+REMOVED_IDS ?=
+EXPECTED_COUNT ?=
+PRESERVE_INDEX ?=
+UPDATE_QUERY ?= l=ja&period=weekly&mode=country&metric=deaths&c=jpn~deu~eng&from=2019&algo=farrington&ref=2015-2019&deficit=1&covid=1&vaxx=1
+UPDATE_CHECK_ID ?= MY31
+UPDATE_CHECK_PORT ?= 9449
+UPDATE_CONTROL_FILE ?= $(ROOT)/test/update-controls-20261207.json
+
+.PHONY: fetch-source prepare-pop-reports prepare-pop-revisions
+fetch-source:
+	@test -n "$(SOURCE_URL)" -a -n "$(SOURCE_PATH)" || { echo 'SOURCE_URL and SOURCE_PATH are required'; exit 1; }
+	@if test -s "$(SOURCE_PATH)"; then echo 'kept existing source: $(SOURCE_PATH)'; else \
+	 mkdir -p "$$(dirname "$(SOURCE_PATH)")"; tmp="$(SOURCE_PATH).download"; trap 'rm -f "$$tmp"' EXIT; \
+	 curl -fL --retry 3 '$(SOURCE_URL)' -o "$$tmp"; \
+	 ruby -e 's = File.binread(ARGV[0]); abort "empty or HTML response" if s.empty? || s.lstrip.match?(/\A(?:<!doctype|<html)/i)' "$$tmp"; \
+	 mv "$$tmp" "$(SOURCE_PATH)"; fi
+
+prepare-pop-reports:
+	@work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; books=("$(POP_REPORT_DIR)"/*.xlsx(N)); \
+	 (( $$#books )) || { echo 'population report XLSX files required'; exit 1; }; \
+	 $(SOFFICE_RUN) --headless --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true,false,false,-1' --outdir "$$work" "$${books[@]}"; \
+	 for book in "$${books[@]}"; do src="$$work/$${book:t:r}-表.csv"; dst="$(POP_ARCHIVE_DIR)/$${book:t:r}.csv"; \
+	 test -s "$$src" || { echo "converted report missing: $$src"; exit 1; }; \
+	 test -e "$$dst" || cp "$$src" "$$dst"; done
+
+prepare-pop-revisions:
+	@work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	 $(SOFFICE_RUN) --headless --convert-to 'csv:Text - txt - csv (StarCalc):44,34,76,1,,0,false,true,true,false,false,-1' --outdir "$$work" "$(POP_REVISION_DIR)/revised.xlsx"; \
+	 files=("$$work"/*.csv(N)); (( $$#files )) || { echo 'converted revision CSV required'; exit 1; }; \
+	 for src in "$${files[@]}"; do dst="$(POP_REVISION_DIR)/$${src:t}"; test -e "$$dst" || cp "$$src" "$$dst"; done
+
+# 新serverでは既存ESへhost networkで接続する一回実行用Logstashを使う。
+# Use one-shot Logstash containers against the existing ES on the new server.
+.PHONY: server-update-setup server-update-prepare server-update-upload server-update-import server-update-verify server-update-prune server-update-activate server-update-preserve server-update-verify-preserved server-update-preview
+server-update-setup:
+	ssh $(UPDATE_SERVER) 'mkdir -p $(UPDATE_DIR)/bin $(UPDATE_DIR)/config $(UPDATE_DIR)/data $(UPDATE_DIR)/logs'
+	scp "$(ROOT)/bin/server-update.rb" $(UPDATE_SERVER):$(UPDATE_DIR)/bin/
+	scp "$(ROOT)/config/logstash/mstats-import.conf" $(UPDATE_SERVER):$(UPDATE_DIR)/config/
+	ssh $(UPDATE_SERVER) 'sudo -n docker pull docker.elastic.co/logstash/logstash:7.14.0'
+
+server-update-prepare:
+	ssh $(UPDATE_SERVER) 'ruby $(UPDATE_DIR)/bin/server-update.rb prepare $(UPDATE_INDEX)'
+
+server-update-upload:
+	@test -n "$(UPDATE_FILES)" || { echo 'UPDATE_FILES is required'; exit 1; }
+	scp $(UPDATE_FILES) $(UPDATE_SERVER):$(UPDATE_DIR)/data/
+
+server-update-import:
+	@test -n "$(UPDATE_FILES)" || { echo 'UPDATE_FILES is required'; exit 1; }
+	ssh $(UPDATE_SERVER) 'ruby $(UPDATE_DIR)/bin/server-update.rb import $(UPDATE_INDEX) $(addprefix $(UPDATE_DIR)/data/,$(notdir $(UPDATE_FILES)))'
+
+server-update-prune:
+	@test -n "$(REMOVED_IDS)" || { echo 'REMOVED_IDS is required'; exit 1; }
+	scp "$(REMOVED_IDS)" $(UPDATE_SERVER):$(UPDATE_DIR)/data/
+	ssh $(UPDATE_SERVER) 'ruby $(UPDATE_DIR)/bin/server-update.rb prune $(UPDATE_INDEX) $(UPDATE_DIR)/data/$(notdir $(REMOVED_IDS))'
+
+server-update-verify:
+	@test -n "$(UPDATE_FILES)" || { echo 'UPDATE_FILES is required'; exit 1; }
+	ssh $(UPDATE_SERVER) 'ruby $(UPDATE_DIR)/bin/server-update.rb verify $(UPDATE_INDEX) $(addprefix $(UPDATE_DIR)/data/,$(notdir $(UPDATE_FILES))) $(if $(REMOVED_IDS),$(UPDATE_DIR)/data/$(notdir $(REMOVED_IDS)))'
+
+server-update-activate:
+	@test -n "$(EXPECTED_COUNT)" || { echo 'EXPECTED_COUNT is required'; exit 1; }
+	ssh $(UPDATE_SERVER) 'ruby $(UPDATE_DIR)/bin/server-update.rb activate $(UPDATE_INDEX) $(EXPECTED_COUNT)'
+
+server-update-preserve:
+	@test -n "$(PRESERVE_INDEX)" || { echo 'PRESERVE_INDEX is required'; exit 1; }
+	ssh $(UPDATE_SERVER) 'ruby $(UPDATE_DIR)/bin/server-update.rb preserve $(UPDATE_INDEX) $(PRESERVE_INDEX)'
+
+server-update-verify-preserved:
+	@test -n "$(PRESERVE_INDEX)" || { echo 'PRESERVE_INDEX is required'; exit 1; }
+	ssh $(UPDATE_SERVER) 'ruby $(UPDATE_DIR)/bin/server-update.rb verify-preserved $(UPDATE_INDEX) $(PRESERVE_INDEX)'
+
+server-update-preview:
+	ssh $(UPDATE_SERVER) 'mkdir -p $(UPDATE_DIR)/check-cache'
+	scp "$(CATALOG_DIR)/catalog-$(UPDATE_INDEX).json" $(UPDATE_SERVER):$(UPDATE_DIR)/check-cache/
+	ssh $(UPDATE_SERVER) 'REQUEST_METHOD=GET SCRIPT_NAME=/morttr2.rb QUERY_STRING="$(UPDATE_QUERY)" ruby /home/magician/fujikawa/covid19/morttr2.rb --index $(UPDATE_INDEX) --cache-dir $(UPDATE_DIR)/check-cache > $(UPDATE_DIR)/logs/preview-$(UPDATE_INDEX).html'
+	scp $(UPDATE_SERVER):$(UPDATE_DIR)/logs/preview-$(UPDATE_INDEX).html "$(STATE_DIR)/preview-$(UPDATE_INDEX).html"
+
+.PHONY: server-update-public-check
+server-update-public-check:
+	@test -n "$(EXPECTED_COUNT)" || { echo 'EXPECTED_COUNT is required'; exit 1; }
+	ruby "$(ROOT)/bin/check-update-public.rb" $(UPDATE_INDEX) $(EXPECTED_COUNT) "$(UPDATE_CONTROL_FILE)"
+
+.PHONY: morttr-update-check
+morttr-update-check:
+	@ruby -e 'abort "select exactly one representative case" unless ARGV[0].match?(/\AMY\d\d\z/)' '$(UPDATE_CHECK_ID)'
+	ruby "$(ROOT)/bin/test-web.rb" --ids $(UPDATE_CHECK_ID) --formal
+	@mkdir -p "$(STATE_DIR)/review"; profile=$$(mktemp -d); \
+	 '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless=new --disable-gpu --no-first-run \
+	 --remote-debugging-address=127.0.0.1 --remote-debugging-port=$(UPDATE_CHECK_PORT) --user-data-dir="$$profile" about:blank > "$(STATE_DIR)/review/chrome.log" 2>&1 & browser_pid=$$!; \
+	 trap 'kill $$browser_pid 2>/dev/null || true; wait $$browser_pid 2>/dev/null || true; rm -rf "$$profile"' EXIT; \
+	 for i in {1..100}; do curl -fsS http://127.0.0.1:$(UPDATE_CHECK_PORT)/json/version >/dev/null 2>&1 && break; sleep 0.2; done; \
+	 node "$(ROOT)/bin/test-web-dom.js" --ids $(UPDATE_CHECK_ID) --formal --port $(UPDATE_CHECK_PORT) --screenshots "$(STATE_DIR)/review"
 
 .PHONY: help all location-config fetch fetch-pop fetch-death fetch-stmf fetch-exdeaths fetch-wpp fetch-un-monthly fetch-owid check csv rebuild-all-csv schema-csv mort-csv stmf-csv exdeaths-sample-csv exdeaths-csv covid-vaxx-weekly-csv confirmed-sample-csv confirmed-csv canonical-weekly-csv japan-mortality-csv \
   yearly-csv jp-yearly-csv jp-infant-yearly-csv us-yearly-csv oecd-infant-yearly-csv wpp-yearly-csv un-monthly-csv ncc-python ncc-cancer-sample-csv ncc-cancer-csv validate-csv upload-official \
@@ -139,6 +242,10 @@ validate_weekly_csv() { \
 endef
 
 help:
+	@echo '新server更新: server-update-setup → server-update-prepare → server-update-upload → server-update-import → server-update-verify → server-update-activate'
+	@echo '  UPDATE_INDEX=mstatsYYYYMMDD UPDATE_FILES="/absolute/path/file.csv ..." EXPECTED_COUNT=N (activate時)'
+	@echo 'make fetch-source SOURCE_URL=... SOURCE_PATH=... 原資料を保存（既存fileを上書きしない）'
+	@echo 'make prepare-pop-reports / prepare-pop-revisions 保存済み人口Excelを既存変換用CSVへ変換'
 	@echo 'make location-config locに対応する日英地域名とmortyear用地域分類を再生成'
 	@echo 'make check    原CSVの月抜けと変換結果を検証'
 	@echo 'make fetch    Codexで人口・死因の次月公開確認と取得（既存CSVは検証しない）'
@@ -225,7 +332,7 @@ fetch-pop:
 	 echo '[Codex] 起点URL: $(POP_URL)'; \
 	 echo '[Codex] 既存原CSVの内容確認・変換・検証は行いません。'; \
 	 unsetopt BG_NICE; \
-	 { print -r -- "$$prompt" | $(CODEX) --ask-for-approval never --search exec --ephemeral --sandbox workspace-write -c sandbox_workspace_write.network_access=true --add-dir "$(POP_ARCHIVE_DIR)" -C "$(ROOT)" -o "$$result" -; } > "$$log" 2>&1 & pid=$$!; \
+	 { print -r -- "$$prompt" | $(CODEX) --search exec -c approval_policy=\"never\" --ephemeral --sandbox workspace-write -c sandbox_workspace_write.network_access=true --add-dir "$$(ruby -e 'puts File.realpath(ARGV[0])' "$(POP_ARCHIVE_DIR)")" -C "$(ROOT)" -o "$$result" -; } > "$$log" 2>&1 & pid=$$!; \
 	 trap 'kill $$pid 2>/dev/null || true; wait $$pid 2>/dev/null || true; exit 130' INT TERM; \
 	 while kill -0 $$pid 2>/dev/null; do sleep 10; kill -0 $$pid 2>/dev/null || break; echo "[Codex] 人口$${next}以降の公開有無を確認中... $${SECONDS}秒"; done; \
 	 if wait $$pid; then \
@@ -245,7 +352,7 @@ fetch-death:
 	 echo '[Codex] 起点URL: $(DCAUSE_URL)'; \
 	 echo '[Codex] 既存原CSVの内容確認・変換・検証は行いません。'; \
 	 unsetopt BG_NICE; \
-	 { print -r -- "$$prompt" | $(CODEX) --ask-for-approval never --search exec --ephemeral --sandbox workspace-write -c sandbox_workspace_write.network_access=true --add-dir "$(DCAUSE_SOURCE_DIR)" -C "$(ROOT)" -o "$$result" -; } > "$$log" 2>&1 & pid=$$!; \
+	 { print -r -- "$$prompt" | $(CODEX) --search exec -c approval_policy=\"never\" --ephemeral --sandbox workspace-write -c sandbox_workspace_write.network_access=true --add-dir "$$(ruby -e 'puts File.realpath(ARGV[0])' "$(DCAUSE_SOURCE_DIR)")" -C "$(ROOT)" -o "$$result" -; } > "$$log" 2>&1 & pid=$$!; \
 	 trap 'kill $$pid 2>/dev/null || true; wait $$pid 2>/dev/null || true; exit 130' INT TERM; \
 	 while kill -0 $$pid 2>/dev/null; do sleep 10; kill -0 $$pid 2>/dev/null || break; echo "[Codex] 死因$${next}以降の公開有無を確認中... $${SECONDS}秒"; done; \
 	 if wait $$pid; then \
@@ -335,10 +442,10 @@ check:
 	 (( $$#death_sources )) || { echo '死因原CSVがありません: $(DCAUSE_SOURCE_DIR)'; exit 1; }; \
 	 echo '[check] 原CSVの月抜け・重複・空ファイルを確認します。'; \
 	 $(VALIDATE_MONTHS); $(VALIDATE_CSV); \
-	 validate_months pop "$${pop_sources[@]}" || exit 1; validate_months death "$${death_sources[@]}" || exit 1; \
+	 validate_months pop "$${pop_sources[@]}" || exit 1; validate_months death "$${death_sources[@]}" || exit 1; revisions=("$(POP_REVISION_DIR)"/*.csv(N)); \
 	 tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	 echo '[check] 人口原CSVを一時変換し、mstats2026形式を確認します。'; \
-	 if ! ruby "$(ROOT)/import/jp-pop.rb" "$${pop_sources[@]}" > "$$tmp/pop.csv" 2> "$$tmp/pop.log"; then cat "$$tmp/pop.log"; exit 1; fi; \
+	 if ! ruby "$(ROOT)/import/jp-pop.rb" "$${pop_sources[@]}" "$${revisions[@]}" > "$$tmp/pop.csv" 2> "$$tmp/pop.log"; then cat "$$tmp/pop.log"; exit 1; fi; \
 	 validate_csv pop "$$tmp/pop.csv"; \
 	 echo '[check] 死因原CSVを一時変換し、mstats2026形式を確認します。'; \
 	 if ! ruby "$(ROOT)/import/jp-dcause.rb" "$${death_sources[@]}" > "$$tmp/death.csv" 2> "$$tmp/death.log"; then cat "$$tmp/death.log"; exit 1; fi; \
@@ -352,8 +459,8 @@ csv:
 	 mkdir -p "$(DATA_DIR)" "$(STATE_DIR)"; rm -f "$(STATE_DIR)/csv-updated"; \
 	 echo '[csv] 原CSVの変更を確認します。'; \
 	 $(VALIDATE_MONTHS); $(VALIDATE_CSV); $(VALIDATE_WEEKLY_CSV); \
-	 validate_months pop "$${pop_sources[@]}" || exit 1; validate_months death "$${death_sources[@]}" || exit 1; \
-	 for file in "$${pop_sources[@]}"; do shasum -a 256 "$$file"; done | LC_ALL=C sort > "$(STATE_DIR)/pop.current"; \
+	 validate_months pop "$${pop_sources[@]}" || exit 1; validate_months death "$${death_sources[@]}" || exit 1; revisions=("$(POP_REVISION_DIR)"/*.csv(N)); \
+	 for file in "$${pop_sources[@]}" "$${revisions[@]}"; do shasum -a 256 "$$file"; done | LC_ALL=C sort > "$(STATE_DIR)/pop.current"; \
 	 for file in "$${death_sources[@]}"; do shasum -a 256 "$$file"; done | LC_ALL=C sort > "$(STATE_DIR)/death.current"; \
 	 changed=0; pop_changed=0; death_changed=0; stamp=$$(date +%Y%m%d-%H%M%S); \
 	 cmp -s "$(STATE_DIR)/pop.current" "$(STATE_DIR)/pop.sources" || pop_changed=1; \
@@ -361,7 +468,7 @@ csv:
 	 if (( pop_changed )); then \
 	    echo '[csv] 人口の日時付き累積CSVを生成します。'; \
 	    tmp="$(DATA_DIR)/.jp-pop-$$stamp.csv.tmp"; out="$(DATA_DIR)/jp-pop-$$stamp.csv"; \
-	    if ! ruby "$(ROOT)/import/jp-pop.rb" "$${pop_sources[@]}" > "$$tmp" 2> "$(STATE_DIR)/jp-pop.log"; then cat "$(STATE_DIR)/jp-pop.log"; exit 1; fi; \
+	    if ! ruby "$(ROOT)/import/jp-pop.rb" "$${pop_sources[@]}" "$${revisions[@]}" > "$$tmp" 2> "$(STATE_DIR)/jp-pop.log"; then cat "$(STATE_DIR)/jp-pop.log"; exit 1; fi; \
 	    validate_csv pop "$$tmp"; mv "$$tmp" "$$out"; \
 	    echo "created $$out"; \
 	  fi; \
@@ -404,8 +511,8 @@ schema-csv:
 	 weekly="$(DATA_DIR)/jp-dcause-weekly-$$stamp.csv"; \
 	 cfm_monthly_files=("$(DATA_DIR)"/jp-dcause-cfm-<->-<->.csv(Nom)); cfm_monthly=$$cfm_monthly_files[1]; \
 	 weekly_priority=(); [[ -z $$cfm_monthly ]] || weekly_priority=(--preferred-monthly "$$cfm_monthly"); \
-	 echo '[schema-csv] 人口CSVを新しいdata形式で再生成します。'; \
-	 ruby "$(ROOT)/import/jp-pop.rb" "$${pop_sources[@]}" > "$$pop"; \
+	 revisions=("$(POP_REVISION_DIR)"/*.csv(N)); echo '[schema-csv] 人口CSVを新しいdata形式で再生成します。'; \
+	 ruby "$(ROOT)/import/jp-pop.rb" "$${pop_sources[@]}" "$${revisions[@]}" > "$$pop"; \
 	 ruby "$(ROOT)/bin/validate-mstats-csv.rb" --require-src-url "$$pop"; \
 	 old_pop_files=("$(DATA_DIR)"/jp-pop-cfm-legacy-<->-<->.csv(Nom)); old_pop=$$old_pop_files[1]; weekly_pop="$$pop"; \
 	 if [[ -n $$old_pop ]]; then weekly_pop="$(STATE_DIR)/jp-pop-history.csv"; \
@@ -437,7 +544,8 @@ confirmed-sample-csv:
 confirmed-csv:
 	@cause_sources=("$(DCAUSE_CFM_DIR)"/<->.csv(N)); annual_sources=("$(DCAUSE_CFM_YEARLY_DIR)"/<->.csv(N)); pop_books=("$(POP_CFM_LEGACY_DIR)"/<->.xls(N)); \
 	 overall=$$SECONDS; \
-	 (( $$#cause_sources == 26 )) || { echo '確定死亡原CSVは1999〜2024年の26fileが必要です。'; exit 1; }; \
+	 (( $$#cause_sources >= 26 )) || { echo '確定死亡原CSVは1999年以降の連続した年次fileが必要です。'; exit 1; }; \
+	 ruby -e 'years = ARGV.map { |p| File.basename(p, ".csv").to_i }.sort; abort "confirmed source year gap" unless years == (1999..years.last).to_a' "$${cause_sources[@]}"; \
 	 (( $$#annual_sources == 10 )) || { echo '年次確定死亡原CSVは1999〜2008年の10fileが必要です。'; exit 1; }; \
 	 (( $$#pop_books == 11 )) || { echo '確定人口原bookは1999〜2009年の11fileが必要です。'; exit 1; }; \
 	 regular_pop_files=("$(DATA_DIR)"/jp-pop-<->-<->.csv(Nom)); regular_pop=$$regular_pop_files[1]; \

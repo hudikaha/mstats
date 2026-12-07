@@ -5,6 +5,7 @@ require 'pp'
 require 'csv'
 require 'date'
 require 'json'
+require 'nkf'
 require_relative 'mstats2026'
 
 module JpDcause
@@ -24,7 +25,11 @@ files.each do |file|
         year2 = $1.to_i
         month2 = $2.to_i
     end
-    File.foreach(file) do |line|
+    # 原CSVを保持し、UTF-8とShift_JISの公表fileを同じ経路で読む。
+    # Preserve originals and accept both UTF-8 and Shift_JIS source releases.
+    source = File.binread(file).force_encoding(Encoding::UTF_8)
+    source = NKF.nkf('-w', source) unless source.valid_encoding?
+    source.each_line do |line|
         count = 0
         line = line.tr('０-９', '0-9').gsub(/ |　/,'')
         [

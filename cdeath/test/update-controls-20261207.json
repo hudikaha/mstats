@@ -1,0 +1,5 @@
+[
+  {"id":"jpn_2025_death__allcause__cfm_both","expect":{"age_all":1589533}},
+  {"id":"jpn_2026m11_pop____est_both","expect":{"age_all":122430000}},
+  {"id":"deu_2026w41_death__allcause__stmf_both","expect":{"date":"2026-10-11"}}
+]
