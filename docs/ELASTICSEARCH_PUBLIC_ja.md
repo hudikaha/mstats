@@ -78,3 +78,31 @@ Elasticsearchのanonymous認証を有効にせず、管理accountをNginx設定�
 `web/mortyear.rb`の直書き接続先も9401に揃えた。この3fileの直接接続先は固定9401で、
 `MSTATS_ELASTIC_URL`による変更は共通helperを使う経路に適用する。
 公開外の古いpageの機能改修は行わず、移行に必要な接続先の変更に限定した。
+
+## DNS切替完了と運用時の注意（2026-12-07文書照合）
+
+2026-10-25にDNS切替まで完了した。新サーバーは`153.127.51.230`、文書ルートは
+`/home/magician/fujikawa/covid19/`。移行時の構成はホストのRuby 3.3.8＋fcgiwrapと、
+DockerのElasticsearch 7.14.0（container `medicalfacts-elasticsearch-es-1`）である。
+CGIの内部読取APIは`localhost:9401`を使い、mortyear cache workerを含むcronも新側へ移した。
+旧`153.126.207.23`のWeb・ESは既存サービス依存と復旧用に保持した。
+
+参照元は別workspace `~/icloud/sakura/sites/medicalfacts/README.md`の10月25日完了記録と
+`sakura/WORK_STATUS.md`。今回の移行状況の整理は文書に基づく。証明書更新の実行結果は再確認していない。移行記録では証明書更新dry-runは未実施である。
+
+本repositoryには旧配備例と`cdeath/Makefile`の`SERVER ?= fujikawa.org`が残る。
+新側のdata投入用環境の確認範囲は下記のとおりであり、
+ホスト名だけの置換で投入手順が動くとは扱わない。配備・投入前に接続先と実設定を確認する。
+過去の引継ぎ内の「移行前」「未実施」は日付と後続の完了記録を照合して判断する。
+
+### 同日の自動取得準備調査で確認した範囲
+
+新側へSSHで読取確認し、Ruby 3.3.8、zsh、make、curl、unzipとWeb root・cache directoryの
+存在を確認した。標準の`/home/magician/mstats`、`/home/magician/icloud/mstats`、`/Users`、
+`/usr/share/logstash/bin/logstash`、`~/.config/mstats/hmdpass.txt`は存在しなかった。
+CodexとLogstashは通常のPATHに見つからず、Pythonのpandas・xlrd・openpyxlも未導入だった。
+別pathや別userでの配置は未調査。一般userでDocker socketへ接続できず、稼働containerの
+再確認はしていない。公開`mstats` APIの系列別集計はHTTP 200で取得できた。
+
+既存MakefileにはmacOS用`date -j`、旧server名、`/Users`固定pathが残るため、
+サーバー自動取得には取得環境とLinux対応を整備する必要がある。取得・投入・cron変更は未実施。

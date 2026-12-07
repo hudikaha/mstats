@@ -32,6 +32,11 @@ The shared menu is defined in [`lib/menu.yml`](lib/menu.yml).
 Elasticsearch helpers. Individual Ruby pages provide their queries,
 transformations, and Vega-Lite specifications.
 
+Deployment note (reviewed 2026-12-07): medicalfacts.info moved to the new server
+`153.127.51.230`; DNS cutover completed on 2026-10-25. The commands below target
+the old server and are historical examples. Before deployment or data import,
+check the server migration section in [API operations](docs/ELASTICSEARCH_PUBLIC.md).
+
 Example file deployment:
 
 ```sh

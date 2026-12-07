@@ -85,3 +85,40 @@ public URLs remain unchanged. Direct connections in `web/vaxx.rb`, the legacy UR
 These three files use a fixed port; `MSTATS_ELASTIC_URL` applies to paths using the
 shared helper. This compatibility change only adjusts the migration endpoint and
 does not extend the functionality of unmaintained pages.
+
+## Completed DNS cutover and operational notes (document review: 2026-12-07)
+
+DNS cutover completed on 2026-10-25. The new server is `153.127.51.230`, with
+web root `/home/magician/fujikawa/covid19/`. At migration, CGI ran on host
+Ruby 3.3.8 with fcgiwrap; Elasticsearch 7.14.0 ran in Docker container
+`medicalfacts-elasticsearch-es-1`. CGI reads through `localhost:9401`.
+Cron jobs, including the mortyear cache worker, moved to the new server.
+The old server at `153.126.207.23` retained Web and ES for existing dependencies
+and recovery.
+
+Sources are the October 25 completion record in the separate workspace
+`~/icloud/sakura/sites/medicalfacts/README.md` and `sakura/WORK_STATUS.md`.
+The migration summary above is based on documents; certificate renewal was not
+retested on December 7. The migration record lists the certificate
+renewal dry-run as not performed.
+
+Historical deployment examples and `SERVER ?= fujikawa.org` in `cdeath/Makefile`
+remain. The limited checks of the new server's import environment are described below. Changing the host alone
+does not establish that imports will work. Verify the target and configuration
+before deployment or import. Interpret old pending items against their dates
+and subsequent completion records.
+
+### Checks during the same day's automated-fetch investigation
+
+Read-only SSH checks confirmed Ruby 3.3.8, zsh, make, curl, unzip, the web root,
+and the cache directory. Standard locations `/home/magician/mstats`,
+`/home/magician/icloud/mstats`, `/Users`, `/usr/share/logstash/bin/logstash`, and
+`~/.config/mstats/hmdpass.txt` were absent. Codex and Logstash were not on the
+normal PATH; Python pandas, xlrd and openpyxl were unavailable. Other locations
+and users were not investigated. The ordinary user could not access the Docker
+socket, so running containers were not rechecked. A series aggregation through
+the public mstats API returned HTTP 200.
+
+Existing Makefiles retain macOS `date -j`, old server defaults and fixed `/Users`
+paths. Automated server fetching needs a prepared environment and Linux-compatible
+recipes. No data fetching, imports or cron changes were performed.

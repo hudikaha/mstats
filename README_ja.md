@@ -29,6 +29,11 @@ docs/      repository全体の構成、data、security文書
 [`lib/mfacts.rb`](lib/mfacts.rb) が共通menu、title、QR code、Elasticsearch補助処理を
 出力します。各Ruby pageが固有のquery、変換、Vega-Lite定義を担当します。
 
+配備上の注意（2026-12-07文書照合）: medicalfacts.infoは新サーバー
+`153.127.51.230`へ移行し、2026-10-25にDNS切替も完了しています。以下は旧サーバー向けの
+過去の例です。配備・data投入前には[API運用文書](docs/ELASTICSEARCH_PUBLIC_ja.md)の
+サーバー移行欄を確認してください。
+
 ファイル配備例:
 
 ```sh
