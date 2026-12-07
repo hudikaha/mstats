@@ -99,6 +99,9 @@ converterやMakefileを変更した配備後は、sourceが同じでも`--rebuil
 17:46:29～17:47:38の再実行もexit 0・unchangedで、再生成はなかった。
 投入用CSVとHMD原資料の計34fileの名前・size・mtimeがすべて不変だった。
 次回の定期実行は2026-12-08 05:15～05:25 JST。公開APIの3,873,138件と代表3recordも再確認した。
+完成した公開統計CSVは0644へ揃え、`server-fetch-check-readable`で実際のLogstash imageの
+UID 1000から9fileのheaderを読めることも確認した。検査containerはnetwork無効・read-only mountで、
+投入処理は起動しない。credentialは引き続き0600、state・logはserviceのumaskで保護する。
 記録はserverの`state/fetch-initial-20261207.json`、`state/ready-initial-20261207.json`、
 `state/repeat-check-20261207.json`、`logs/auto-fetch.log`。全9系列のhash照合logは
 ローカル`cdeath/tmp/make/server-fetch-baseline-20261207.log`にも保存した。

@@ -97,7 +97,7 @@ UPDATE_CHECK_PORT ?= 9449
 UPDATE_CONTROL_FILE ?= $(ROOT)/test/update-controls-20261207.json
 FETCH_ROOT ?= $(UPDATE_DIR)
 
-.PHONY: auto-fetch monthly-csv server-fetch-deploy server-fetch-seed server-fetch-credentials server-fetch-run server-fetch-enable server-fetch-status server-fetch-verify-baseline server-fetch-test-live test-fetch-estat test-weekly-bounded test-validator-sort check-weekly-bounded check-stmf-bounded
+.PHONY: auto-fetch monthly-csv server-fetch-deploy server-fetch-seed server-fetch-credentials server-fetch-run server-fetch-enable server-fetch-status server-fetch-verify-baseline server-fetch-check-readable server-fetch-test-live test-fetch-estat test-weekly-bounded test-validator-sort check-weekly-bounded check-stmf-bounded
 auto-fetch:
 	ruby "$(ROOT)/bin/auto-fetch.rb" "$(FETCH_ROOT)"
 
@@ -169,6 +169,9 @@ server-fetch-status:
 
 server-fetch-verify-baseline:
 	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/bin/check-fetch-baseline.rb $(FETCH_ROOT) $(FETCH_ROOT)/repo/cdeath/test/fetch-baseline-20261207.json'
+
+server-fetch-check-readable:
+	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/bin/check-fetch-readable.rb $(FETCH_ROOT)'
 
 server-fetch-test-live:
 	ssh $(UPDATE_SERVER) 'ruby $(FETCH_ROOT)/repo/cdeath/test/fetch-estat-live.rb $(FETCH_ROOT)'

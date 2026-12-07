@@ -110,6 +110,12 @@ File.open(File.join(state, 'fetch.lock'), File::RDWR | File::CREAT, 0o600) do |l
       raise "converted CSV missing: #{prefix}" if paths.empty?
       paths.max_by { |p| File.mtime(p) }
     end
+    # 公開統計の完成CSVだけを、別UIDのLogstashからも読める権限へ揃える。
+    # Make completed public-statistics CSVs readable by Logstash's separate container UID.
+    files.each do |path|
+      raise 'canonical CSV outside data directory' unless File.realpath(path).start_with?(File.join(root, 'data') + '/')
+      File.chmod(0o644, path) unless (File.stat(path).mode & 0o777) == 0o644
+    end
     ready = {completed_at: Time.now.iso8601, changed_sources: changed, files: files,
              publication: 'not_applied', note: 'Use dated-index import, verification and alias activation for publication.'}
     save_json(File.join(state, 'ready.json'), ready) unless changed.empty?

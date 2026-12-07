@@ -108,6 +108,10 @@ three representative documents were rechecked. Evidence is retained in server
 `state/fetch-initial-20261207.json`, `state/ready-initial-20261207.json`,
 `state/repeat-check-20261207.json` and `logs/auto-fetch.log`. The nine-series hash comparison
 is also logged locally at `cdeath/tmp/make/server-fetch-baseline-20261207.log`.
+Completed public-statistics CSVs are mode 0644. `server-fetch-check-readable` confirmed all nine
+headers were readable by UID 1000 in the actual Logstash image, with networking disabled and
+a read-only mount; it does not start an import. Credentials remain 0600 and service umask protects
+state and logs.
 
 The initial full regeneration exhausted memory; the kernel logged an OOM kill of that Ruby process
 at 17:01 on December 7. SSH and the public API became temporarily unresponsive. After recovery,
